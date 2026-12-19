@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Upper body tracker</title>
-<meta name="claude:search" content="A minimalist workout tracker for building the upper body. Pick a gym or no-equipment session, log weight and reps for each set, swap any exercise for an alternate, and watch a stick-figure demo of every movement with the muscles it targets. Shows weekly sets per muscle group and a history of past sessions. Also called a lifting log, gym log or hypertrophy tracker.">
+<meta name="claude:search" content="A minimalist workout tracker for building the upper body. Pick a gym or no-equipment session, tick off each exercise, swap any exercise for an alternate, and watch a stick-figure demo of every movement with the muscles it targets. Shows the target sets and reps and the form cues for each one. Also called a lifting log, gym log or hypertrophy tracker.">
 <meta name="theme-color" content="#0e1012">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Upper">
@@ -36,7 +36,7 @@ header .wrap{display:flex;align-items:center;justify-content:space-between;gap:1
 .seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
 
 main{flex:1;overflow-y:auto;padding:16px 0 28px}
-main .wrap{display:flex;flex-direction:column;gap:14px}
+main .wrap{display:flex;flex-direction:column;gap:10px}
 h1{font-size:22px;line-height:1.2;margin:0;text-wrap:balance}
 h2{font:600 11px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--mute);margin:10px 0 0}
 h3{font-size:16px;line-height:1.25;margin:0}
@@ -49,8 +49,8 @@ p{margin:0}
 .chips button small{display:block;color:var(--mute);font-size:11px}
 .chips button[aria-pressed="true"]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
 
-.ex{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;grid-template-columns:76px 1fr;gap:4px 12px}
-.fig{width:76px;height:76px;border:1px solid var(--line);border-radius:8px;background:var(--bg);display:block}
+.ex{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;display:grid;grid-template-columns:116px 1fr;gap:4px 12px}
+.fig{width:116px;height:116px;border:1px solid var(--line);border-radius:8px;background:var(--bg);display:block}
 .fig svg,.big svg,.opt svg{display:block;width:100%;height:100%}
 .info{min-width:0;display:flex;flex-direction:column;gap:3px}
 .top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
@@ -66,7 +66,11 @@ p{margin:0}
 .tick{height:40px;border:1px solid var(--line);border-radius:8px;color:var(--mute);font-size:16px}
 .set.done .tick{background:var(--ok);border-color:var(--ok);color:#fff}
 .set.done input{color:var(--mute)}
-.add{align-self:flex-start}
+.dose{display:flex;justify-content:space-between;align-items:center;margin-top:auto;font-size:19px;font-weight:600}
+.dose .tick{width:48px;height:34px}
+.ex .cues{grid-column:1/-1;font-size:13px;line-height:1.35;color:var(--mute);gap:2px;margin-top:4px}
+.ex.done .tick{background:var(--ok);border-color:var(--ok);color:#fff}
+.ex.done .fig,.ex.done .cues,.ex.done .mus{opacity:.45}
 
 .btn{display:block;width:100%;padding:14px;border-radius:10px;background:var(--acc);color:#fff;font-weight:600;text-align:center}
 :root[data-theme="dark"] .btn{color:#0e1012}
@@ -130,7 +134,6 @@ svg path{fill:none;stroke-linecap:round;stroke-linejoin:round}
 
 <nav><div class="wrap">
   <button id="tab-train" data-tab="train">Train</button>
-  <button id="tab-history" data-tab="history">History</button>
   <button id="tab-plan" data-tab="plan">Plan</button>
 </div></nav>
 
@@ -413,7 +416,7 @@ const REST = 90, KEY = 'upper-tracker-v1';
 
 /* ---------- State ---------- */
 let state = blank(), tab = 'train', flash = '', armed = '', restEnd = 0;
-function blank() { return { v: 1, mode: 'gym', unit: 'kg', cur: { gym: null, home: null }, swaps: {}, sets: {}, log: [], updated: 0 }; }
+function blank() { return { v: 1, mode: 'gym', unit: 'kg', cur: { gym: null, home: null }, swaps: {}, sets: {}, done: {}, log: [], updated: 0 }; }
 function normalize(s) {
   const o = blank();
   if (!s || typeof s !== 'object') return o;
@@ -422,6 +425,7 @@ function normalize(s) {
   for (const m of ['gym', 'home']) if (s.cur && ORDER.includes(s.cur[m])) o.cur[m] = s.cur[m];
   for (const k in (s.swaps || {})) if (EX[s.swaps[k]]) o.swaps[String(k)] = s.swaps[k];
   for (const k in (s.sets || {})) if (Array.isArray(s.sets[k])) o.sets[String(k)] = s.sets[k].slice(0, 12).map(r => ({ w: clean(r && r.w), r: clean(r && r.r), d: !!(r && r.d) }));
+  for (const k in (s.done || {})) if (s.done[k]) o.done[String(k)] = true;
   if (Array.isArray(s.log)) o.log = s.log.filter(e => e && ORDER.includes(e.s) && Array.isArray(e.e)).map(e => ({
     d: Number(e.d) || 0, s: e.s, m: e.m === 'home' ? 'home' : 'gym',
     e: e.e.filter(x => x && EX[x.id] && Array.isArray(x.sets)).map(x => ({ id: x.id, sets: x.sets.map(p => [Number(p[0]) || 0, Number(p[1]) || 0]) }))
@@ -540,36 +544,20 @@ function render() {
   mountFigs(v);
 }
 function trainHTML() {
-  const m = state.mode, cur = current(), sug = suggested(m), ses = PLAN[m][cur], bw = m === 'home';
-  let h = '<div><h1>' + esc(ses.n) + '</h1><p class="sub">' + esc(ses.d) + ' · ' + (bw ? 'no equipment' : 'gym') + '</p></div>';
+  const m = state.mode, cur = current(), sug = suggested(m), ses = PLAN[m][cur];
+  let h = '<div><h1>' + esc(ses.n) + '</h1><p class="sub">' + esc(ses.d) + ' · ' + (m === 'home' ? 'no equipment' : 'gym') + '</p></div>';
   if (flash) h += '<p class="note ok" role="status">' + esc(flash) + '</p>';
   h += '<div class="chips" role="group" aria-label="Session">' + ORDER.map(s =>
     '<button data-session="' + s + '" aria-pressed="' + (s === cur) + '">' + esc(PLAN[m][s].n) + '<small>' + (s === sug ? 'Next up' : esc(PLAN[m][s].d.split(',')[0])) + '</small></button>').join('') + '</div>';
   slots().forEach(sl => {
-    const ex = EX[sl.id], last = lastFor(sl.id), rs = rows(sl);
-    let hint = 'First time. Pick a load you could do ' + (ex.r[1] + 2) + ' times.';
-    if (bw) hint = 'First time. Stop 1 or 2 reps before you would fail.';
-    if (last) {
-      const top = last.sets.length && last.sets.every(p => p[1] >= ex.r[1]);
-      hint = 'Last: <span class="num">' + last.sets.map(p => fmtSet(p, bw)).join(' · ') + '</span>' +
-        (top ? ' <span class="up">' + (bw ? 'Slow the lowering or pick a harder swap.' : 'Add weight today.') + '</span>' : '');
-    }
-    h += '<article class="ex"><button class="fig" data-demo="' + sl.id + '" aria-label="Show how to do ' + esc(ex.n) + '">' + figHTML(sl.id) + '</button>' +
+    const ex = EX[sl.id], done = !!state.done[sl.key];
+    h += '<article class="ex' + (done ? ' done' : '') + '"><button class="fig" data-demo="' + sl.id + '" aria-label="Show ' + esc(ex.n) + ' larger">' + figHTML(sl.id) + '</button>' +
       '<div class="info"><div class="top"><h3>' + esc(ex.n) + '</h3><button class="link" data-swap="' + sl.key + '">Swap</button></div>' +
       '<p class="mus"><b>' + esc(ex.p) + '</b>' + (ex.s ? ' · ' + esc(ex.s) : '') + '</p>' +
-      '<p class="tgt"><span class="num">' + sl.n + ' × ' + ex.r[0] + '–' + ex.r[1] + '</span> · ' + hint + '</p></div><div class="sets">';
-    rs.forEach((r, i) => {
-      const lp = last && last.sets[i], id = sl.key.replace(/:/g, '-') + '-' + i;
-      h += '<div class="set' + (bw ? ' bw' : '') + (r.d ? ' done' : '') + '"><span class="n num">' + (i + 1) + '</span>' +
-        (bw ? '' : '<input id="w-' + id + '" data-k="' + sl.key + '" data-i="' + i + '" data-f="w" inputmode="decimal" autocomplete="off" aria-label="Weight in ' + state.unit + ', set ' + (i + 1) + '" placeholder="' + (lp && lp[0] ? lp[0] : state.unit) + '" value="' + esc(r.w) + '"><span class="x">×</span>') +
-        '<input id="r-' + id + '" data-k="' + sl.key + '" data-i="' + i + '" data-f="r" inputmode="numeric" autocomplete="off" aria-label="Reps, set ' + (i + 1) + '" placeholder="' + (lp ? lp[1] : 'reps') + '" value="' + esc(r.r) + '">' +
-        '<button class="tick" data-tick="' + sl.key + '" data-i="' + i + '" aria-pressed="' + r.d + '" aria-label="Mark set ' + (i + 1) + ' done">✓</button></div>';
-    });
-    h += '<button class="link add" data-add="' + sl.key + '">+ Add set</button></div></article>';
+      '<div class="dose"><span class="num">' + sl.n + ' × ' + ex.r[0] + '–' + ex.r[1] + '</span><button class="tick" data-tick="' + sl.key + '" aria-pressed="' + done + '" aria-label="Mark ' + esc(ex.n) + ' done">✓</button></div></div>' +
+      '<ol class="cues">' + ex.c.map(c => '<li>' + esc(c) + '</li>').join('') + '</ol></article>';
   });
-  h += '<button class="btn" data-finish="1">Finish workout</button>' +
-    '<button class="btn ghost" data-clear="1">' + (armed === 'clear' ? 'Tap again to clear this session' : 'Clear this session') + '</button>' +
-    '<div class="rest" id="rest" hidden><span>Rest <span class="num" id="rest-t"></span></span><button data-skip="1">Skip</button></div>';
+  h += '<button class="btn" data-finish="1">Finish session</button>';
   return h;
 }
 function historyHTML() {
@@ -592,7 +580,7 @@ function planHTML() {
   const t = m => '<table><tbody>' + ORDER.map(s => '<tr><th>' + PLAN[m][s].n + '</th><td>' + PLAN[m][s].ex.map(x => esc(EX[x[0]].n)).join(', ') + '</td></tr>').join('') + '</tbody></table>';
   return '<div><h1>How this plan grows your upper body</h1></div><div class="prose">' +
     '<ul><li><b>Four sessions a week, two push and two pull.</b> Every muscle gets trained twice. Pooled studies find twice a week beats once for growth.</li>' +
-    '<li><b>At least 10 hard sets per muscle each week.</b> More weekly sets means more growth, with smaller returns as you add. The History tab counts them for you.</li>' +
+    '<li><b>At least 10 hard sets per muscle each week.</b> More weekly sets means more growth, with smaller returns as you add.</li>' +
     '<li><b>Stop 1 to 3 reps before failure.</b> Training to failure has not been shown to build more muscle than stopping just short, and it costs more recovery.</li>' +
     '<li><b>Progress is the whole point.</b> When every set reaches the top of the rep range, add the smallest weight jump. With no gym, slow the lowering to 3 seconds or swap to a harder version.</li>' +
     '<li><b>Rest about 90 seconds between sets</b>, and leave a day off after each push and pull pair.</li>' +
@@ -606,13 +594,7 @@ function planHTML() {
     '<li><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC7927075/">Schoenfeld et al. (2021), loading recommendations</a></li>' +
     '<li>Grgic et al. (2022), training to failure versus stopping short, Journal of Sport and Health Science</li>' +
     '<li>Faigenbaum et al. (2009), NSCA position statement on youth resistance training</li></ul></div>' +
-    '<h2>Settings</h2><div class="seg" role="group" aria-label="Weight unit" style="align-self:flex-start">' +
-    '<button data-unit="kg" aria-pressed="' + (state.unit === 'kg') + '">kg</button><button data-unit="lb" aria-pressed="' + (state.unit === 'lb') + '">lb</button></div>' +
-    '<h2>Backup</h2><p class="sub">Your log is saved on this device. Copy the backup code somewhere safe, or paste one here to restore.</p>' +
-    '<button class="btn ghost" data-copy="1">Copy backup code</button>' +
-    '<textarea id="backup" aria-label="Backup code" placeholder="Paste a backup code here"></textarea>' +
-    '<button class="btn ghost" data-restore="1">Restore from pasted code</button>' +
-    (flash ? '<p class="note ok" role="status">' + esc(flash) + '</p>' : '');
+    '';
 }
 
 /* ---------- Sheets ---------- */
@@ -667,25 +649,14 @@ document.addEventListener('click', e => {
     if (sl) { if (d.pick === sl.base) delete state.swaps[d.key]; else state.swaps[d.key] = d.pick; save(); }
     closeSheet();
   }
-  else if (d.tick) {
-    const r = state.sets[d.tick][+d.i];
-    if (!r.d && !r.r) { const ph = $('r-' + d.tick.replace(/:/g, '-') + '-' + d.i); if (ph && /^\d/.test(ph.placeholder)) r.r = ph.placeholder; }
-    if (!r.d && !r.w && state.mode === 'gym') { const ph = $('w-' + d.tick.replace(/:/g, '-') + '-' + d.i); if (ph && /^\d/.test(ph.placeholder)) r.w = ph.placeholder; }
-    if (!r.d && !r.r) { flash = 'Enter your reps for that set first.'; }
-    else { r.d = !r.d; if (r.d) restEnd = Date.now() + REST * 1000; save(); }
-  }
+  else if (d.tick) { if (state.done[d.tick]) delete state.done[d.tick]; else state.done[d.tick] = true; save(); }
   else if (d.add) { state.sets[d.add].push({ w: '', r: '', d: false }); save(); }
   else if (d.skip) { restEnd = 0; return tickRest(); }
   else if (d.finish) {
-    const done = slots().map(sl => ({ id: sl.id, sets: rows(sl).filter(r => r.d && +r.r > 0).map(r => [+r.w || 0, +r.r]) })).filter(x => x.sets.length);
-    if (!done.length) flash = 'Tick at least one set before you finish.';
-    else {
-      const n = done.reduce((a, x) => a + x.sets.length, 0);
-      state.log.push({ d: Date.now(), s: current(), m: state.mode, e: done });
-      slots().forEach(sl => delete state.sets[sl.key]);
-      state.cur = { gym: null, home: null }; restEnd = 0; save();
-      flash = 'Saved: ' + n + ' sets. ' + PLAN[state.mode][current()].n + ' is next.'; $('main').scrollTop = 0;
-    }
+    state.log.push({ d: Date.now(), s: current(), m: state.mode, e: [] });
+    if (state.log.length > 60) state.log = state.log.slice(-60);
+    state.done = {}; state.cur = { gym: null, home: null }; save();
+    flash = 'Session done. ' + PLAN[state.mode][current()].n + ' is next.'; $('main').scrollTop = 0;
   }
   else if (d.clear) { if (wasArmed === 'clear') { slots().forEach(sl => delete state.sets[sl.key]); save(); } else armed = 'clear'; }
   else if (d.del) { if (wasArmed === 'del' + d.del) { state.log.splice(+d.del, 1); save(); } else armed = 'del' + d.del; }
